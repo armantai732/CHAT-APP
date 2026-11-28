@@ -7,26 +7,19 @@ const { Server } = require("socket.io");
 const app = express();
 const server = http.createServer(app);
 
-// Routes
 const authRoutes = require("./routes/authRoutes");
-
-// Socket
 const initSocket = require("./socket/socketHandler");
 
-
-// Allowed frontend URLs
 const allowedOrigins = [
   "https://chat-app-five-mu-96.vercel.app",
   "http://localhost:5173",
 ];
 
-// CORS configuration
 const corsOptions = {
   origin: (origin, callback) => {
     if (!origin || allowedOrigins.includes(origin)) {
       return callback(null, true);
     }
-
     return callback(new Error("CORS blocked: " + origin));
   },
   credentials: true,
@@ -34,29 +27,29 @@ const corsOptions = {
   allowedHeaders: ["Content-Type", "Authorization"],
 };
 
-// Middleware
 app.use(cors(corsOptions));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// Test route
 app.get("/", (req, res) => {
   res.send("ChatPro Backend is Running!");
 });
 
-// Auth API routes
 app.use("/api/auth", authRoutes);
 
-// Socket.IO
 const io = new Server(server, {
   cors: corsOptions,
   transports: ["polling", "websocket"],
+  pingTimeout: 60000,
+  pingInterval: 25000,
 });
 
-// Initialize your existing socket events
+io.engine.on("connection_error", (err) => {
+  console.log("Socket connection error:", err.code, err.message);
+});
+
 initSocket(io);
 
-// Server
 const PORT = process.env.PORT || 5000;
 
 server.listen(PORT, () => {
