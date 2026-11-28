@@ -16,7 +16,7 @@ const initSocket = require("./socket/socketHandler");
 
 // Allowed frontend URLs
 const allowedOrigins = [
-  "https://chat-app-vert-five-69.vercel.app",
+  "https://chat-app-five-mu-96.vercel.app",
   "http://localhost:5173",
 ];
 
