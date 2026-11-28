@@ -13,6 +13,7 @@ const authRoutes = require("./routes/authRoutes");
 // Socket
 const initSocket = require("./socket/socketHandler");
 
+
 // Allowed frontend URLs
 const allowedOrigins = [
   "https://chat-app-vert-five-69.vercel.app",
