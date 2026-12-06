@@ -32,8 +32,17 @@ export const uploadMediaFile = (req, res) => {
       fileType = "video";
     }
 
-    const baseUrl = `${req.protocol}://${req.get("host")}`;
-    const fileUrl = `${baseUrl}/uploads/${req.file.filename}`;
+
+    const baseUrl = process.env.BACKEND_URL;
+
+    if (!baseUrl) {
+      return res.status(500).json({
+        message: "BACKEND_URL environment variable missing."
+      });
+    }
+
+    const fileUrl = `${baseUrl.replace(/\/+$/, "")}/uploads/${req.file.filename}`;
+
 
     res.status(201).json({
       fileUrl,

@@ -1,12 +1,17 @@
 
 import { io } from "socket.io-client";
 
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL;
+const SOCKET_URL = (
+  import.meta.env.VITE_SOCKET_URL || ""
+).trim().replace(/\/+$/, "");
+
+if (!SOCKET_URL) {
+  throw new Error("VITE_SOCKET_URL is missing");
+}
 
 export const socket = io(SOCKET_URL, {
-  autoConnect: true,
-  transports: ["polling", "websocket"],
-  upgrade: true,
+  path: "/socket.io",
+  transports: ["websocket"],
   reconnection: true,
   reconnectionAttempts: 10,
   reconnectionDelay: 2000,
