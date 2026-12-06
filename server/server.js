@@ -12,6 +12,7 @@ import initSocket from "./socket/socketHandler.js";
 import connectDB from "./config/db.js";
 import chatRoutes from "./routes/chatRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
+import messageRoutes from "./routes/messageRoutes.js";
 
 dotenv.config();
 
@@ -55,6 +56,7 @@ app.use("/api/auth", authRoutes);
 // TODO: Register chat and user routes here
 app.use("/api/chats", chatRoutes);
 app.use("/api/users", userRoutes);
+app.use("/api/messages", messageRoutes);
 
 
 const io = new Server(server, {
