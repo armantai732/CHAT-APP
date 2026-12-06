@@ -3,6 +3,8 @@ import express from "express";
 import http from "http";
 import cors from "cors";
 import dotenv from "dotenv";
+import path from "path";
+import { fileURLToPath } from "url";
 import { Server } from "socket.io";
 
 import authRoutes from "./routes/authRoutes.js";
@@ -14,6 +16,9 @@ dotenv.config();
 const app = express();
 const server = http.createServer(app);
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
 const allowedOrigins = [
   "https://chat-app-nine-blush-28.vercel.app",
   "http://localhost:5173",
@@ -24,7 +29,6 @@ const corsOptions = {
     if (!origin || allowedOrigins.includes(origin)) {
       return callback(null, true);
     }
-
     return callback(new Error("CORS blocked: " + origin));
   },
   credentials: true,
@@ -36,15 +40,22 @@ app.use(cors(corsOptions));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+// Static uploaded images
+app.use("/uploads", express.static(path.join(__dirname, "uploads")));
+
 app.get("/", (req, res) => {
   res.send("ChatPro Backend is Running!");
 });
 
+// API routes
 app.use("/api/auth", authRoutes);
+
+// TODO: Register chat and user routes here
+// app.use("/api/chats", chatRoutes);
+// app.use("/api/users", userRoutes);
 
 const io = new Server(server, {
   cors: corsOptions,
-  transports: ["polling", "websocket"],
   pingTimeout: 60000,
   pingInterval: 25000,
 });
