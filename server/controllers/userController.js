@@ -153,3 +153,91 @@ export const updateUserProfile = async (req, res) => {
     });
   }
 };
+
+
+
+
+
+
+
+// @desc Get block status
+// @route GET /api/users/:id/block-status
+export const getBlockStatus = async (req, res) => {
+  try {
+    const currentUserId = req.user._id;
+    const targetUserId = req.params.id;
+
+    if (!mongoose.Types.ObjectId.isValid(targetUserId)) {
+      return res.status(400).json({ message: "Invalid user ID." });
+    }
+
+    const user = await User.findById(currentUserId);
+
+    if (!user) {
+      return res.status(404).json({ message: "User not found." });
+    }
+
+    const isBlocked = user.blockedUsers.some(
+      (id) => id.toString() === targetUserId
+    );
+
+    res.json({ isBlocked });
+  } catch (error) {
+    console.error("Get Block Status Error:", error);
+    res.status(500).json({ message: "Block status error." });
+  }
+};
+
+// @desc Block user
+// @route POST /api/users/:id/block
+export const blockUser = async (req, res) => {
+  try {
+    const currentUserId = req.user._id;
+    const targetUserId = req.params.id;
+
+    if (!mongoose.Types.ObjectId.isValid(targetUserId)) {
+      return res.status(400).json({ message: "Invalid user ID." });
+    }
+
+    if (currentUserId.toString() === targetUserId) {
+      return res.status(400).json({ message: "You cannot block yourself." });
+    }
+
+    const targetUser = await User.findById(targetUserId);
+
+    if (!targetUser) {
+      return res.status(404).json({ message: "User not found." });
+    }
+
+    await User.findByIdAndUpdate(currentUserId, {
+      $addToSet: { blockedUsers: targetUserId },
+    });
+
+    res.json({ message: "User blocked successfully." });
+  } catch (error) {
+    console.error("Block User Error:", error);
+    res.status(500).json({ message: "Unable to block user." });
+  }
+};
+
+// @desc Unblock user
+// @route DELETE /api/users/:id/block
+export const unblockUser = async (req, res) => {
+  try {
+    const currentUserId = req.user._id;
+    const targetUserId = req.params.id;
+
+    if (!mongoose.Types.ObjectId.isValid(targetUserId)) {
+      return res.status(400).json({ message: "Invalid user ID." });
+    }
+
+    await User.findByIdAndUpdate(currentUserId, {
+      $pull: { blockedUsers: targetUserId },
+    });
+
+    res.json({ message: "User unblocked successfully." });
+  } catch (error) {
+    console.error("Unblock User Error:", error);
+    res.status(500).json({ message: "Unable to unblock user." });
+  }
+};
