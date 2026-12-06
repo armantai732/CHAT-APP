@@ -15,7 +15,7 @@ const app = express();
 const server = http.createServer(app);
 
 const allowedOrigins = [
-  "https://chat-app-five-mu-96.vercel.app",
+  "https://chat-app-nine-blush-28.vercel.app",
   "http://localhost:5173",
 ];
 
