@@ -1,6 +1,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+
 import {
   Send,
   CheckCheck,
@@ -31,7 +32,9 @@ function renderTextWithLinks(text, isMine) {
 
   return parts.map((part, i) => {
     if (part.match(urlRegex)) {
-      const href = part.startsWith('http') ? part : `https://${part}`;
+      const href = part.startsWith('http')
+        ? part
+        : `https://${part}`;
 
       return (
         <a
@@ -74,9 +77,12 @@ export default function ChatWindowPage() {
   const [showAttachMenu, setShowAttachMenu] = useState(false);
   const [uploading, setUploading] = useState(false);
 
-  // Three-dot menu and block states
+  // Chat menu states
   const [showChatMenu, setShowChatMenu] = useState(false);
+
+  // Block states
   const [isBlocked, setIsBlocked] = useState(false);
+  const [isBlockedByOther, setIsBlockedByOther] = useState(false);
   const [checkingBlock, setCheckingBlock] = useState(false);
   const [blocking, setBlocking] = useState(false);
   const [showBlockConfirm, setShowBlockConfirm] = useState(false);
@@ -87,12 +93,17 @@ export default function ChatWindowPage() {
   const videoInputRef = useRef(null);
   const docInputRef = useRef(null);
 
+  // Dono taraf se block hone par message send nahi hoga
+  const cannotSendMessage = isBlocked || isBlockedByOther;
+
   // Authenticated API request for block operations
   const blockApiRequest = async (url, method = 'GET') => {
     const token = sessionStorage.getItem('chatpro_token');
 
     if (!token) {
-      throw new Error('Login session expire ho gaya. Dobara login karein.');
+      throw new Error(
+        'Login session expire ho gaya. Dobara login karein.'
+      );
     }
 
     const response = await fetch(
@@ -122,6 +133,8 @@ export default function ChatWindowPage() {
       return;
     }
 
+    let cancelled = false;
+
     const fetchInitialData = async () => {
       try {
         const [userChats, chatMsgs] = await Promise.all([
@@ -129,8 +142,10 @@ export default function ChatWindowPage() {
           apiRequest(`/messages/${chatId}`),
         ]);
 
-        setChats(userChats);
-        setMessages(chatMsgs);
+        if (!cancelled) {
+          setChats(userChats);
+          setMessages(chatMsgs);
+        }
       } catch (err) {
         console.error('Chat loading error:', err);
       }
@@ -169,20 +184,34 @@ export default function ChatWindowPage() {
     const handleReceiveMessage = (msg) => {
       if (String(msg.chatId) === String(chatId)) {
         setMessages((prev) => {
-          const exists = prev.some((m) => m._id === msg._id);
+          const exists = prev.some(
+            (m) => m._id === msg._id
+          );
+
           return exists ? prev : [...prev, msg];
         });
       }
     };
 
+    // Backend message block response
+    const handleMessageBlocked = (data) => {
+      alert(
+        data?.message || 'Message cannot be sent.'
+      );
+    };
+
     socket.on('user_typing', handleTyping);
     socket.on('user_stop_typing', handleStopTyping);
     socket.on('receive_message', handleReceiveMessage);
+    socket.on('message_blocked', handleMessageBlocked);
 
     return () => {
+      cancelled = true;
+
       socket.off('user_typing', handleTyping);
       socket.off('user_stop_typing', handleStopTyping);
       socket.off('receive_message', handleReceiveMessage);
+      socket.off('message_blocked', handleMessageBlocked);
 
       if (typingTimeoutRef.current) {
         clearTimeout(typingTimeoutRef.current);
@@ -192,7 +221,9 @@ export default function ChatWindowPage() {
 
   // Scroll to latest message
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    bottomRef.current?.scrollIntoView({
+      behavior: 'smooth',
+    });
   }, [messages, typingInfo]);
 
   const activeChat = chats.find(
@@ -203,7 +234,7 @@ export default function ChatWindowPage() {
     (p) => String(p._id) !== String(currentUser?._id)
   );
 
-  // Check block status when other user is available
+  // Check both users' block status
   useEffect(() => {
     if (!otherUser?._id) return;
 
@@ -219,9 +250,15 @@ export default function ChatWindowPage() {
 
         if (!cancelled) {
           setIsBlocked(Boolean(result.isBlocked));
+          setIsBlockedByOther(
+            Boolean(result.isBlockedByOther)
+          );
         }
       } catch (error) {
-        console.error('Block status error:', error.message);
+        console.error(
+          'Block status error:',
+          error.message
+        );
       } finally {
         if (!cancelled) {
           setCheckingBlock(false);
@@ -236,6 +273,7 @@ export default function ChatWindowPage() {
     };
   }, [otherUser?._id]);
 
+  // Back button
   const handleBackClick = () => {
     if (window.history.length > 1) {
       navigate(-1);
@@ -261,11 +299,16 @@ export default function ChatWindowPage() {
       setShowChatMenu(false);
       setTypingInfo(null);
 
+      setInputText('');
+      clearSelectedFile();
+
       if (typingTimeoutRef.current) {
         clearTimeout(typingTimeoutRef.current);
       }
 
-      alert(`${otherUser.name || 'User'} has been blocked.`);
+      alert(
+        `${otherUser.name || 'User'} has been blocked.`
+      );
     } catch (error) {
       alert(error.message);
     } finally {
@@ -288,7 +331,9 @@ export default function ChatWindowPage() {
       setIsBlocked(false);
       setShowChatMenu(false);
 
-      alert(`${otherUser.name || 'User'} has been unblocked.`);
+      alert(
+        `${otherUser.name || 'User'} has been unblocked.`
+      );
     } catch (error) {
       alert(error.message);
     } finally {
@@ -296,8 +341,9 @@ export default function ChatWindowPage() {
     }
   };
 
+  // Input change
   const handleInputChange = (e) => {
-    if (isBlocked) return;
+    if (cannotSendMessage) return;
 
     const val = e.target.value;
     setInputText(val);
@@ -321,10 +367,12 @@ export default function ChatWindowPage() {
     }, 1500);
   };
 
+  // File select
   const handleFileSelect = (e) => {
-    if (isBlocked) return;
+    if (cannotSendMessage) return;
 
     const file = e.target.files?.[0];
+
     if (!file) return;
 
     setSelectedFile(file);
@@ -342,6 +390,7 @@ export default function ChatWindowPage() {
     e.target.value = '';
   };
 
+  // Clear selected file
   const clearSelectedFile = () => {
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl);
@@ -351,10 +400,11 @@ export default function ChatWindowPage() {
     setPreviewUrl('');
   };
 
+  // Send message
   const handleSend = async (e) => {
     e.preventDefault();
 
-    if (isBlocked) return;
+    if (cannotSendMessage) return;
 
     if (
       (!inputText.trim() && !selectedFile) ||
@@ -391,6 +441,7 @@ export default function ChatWindowPage() {
       };
 
       socket.emit('send_message', payload);
+
       socket.emit('stop_typing', {
         chatId,
         senderId: currentUser._id,
@@ -411,8 +462,12 @@ export default function ChatWindowPage() {
 
         {/* Left Chat List */}
         <div className="hidden md:flex flex-col w-80 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 p-4">
+
           <div className="pb-3 mb-3 border-b border-slate-100 dark:border-slate-800">
-            <p className="font-bold text-sm">{currentUser?.name}</p>
+            <p className="font-bold text-sm">
+              {currentUser?.name}
+            </p>
+
             <p className="text-xs text-emerald-500">
               @{currentUser?.username} • Online
             </p>
@@ -421,7 +476,8 @@ export default function ChatWindowPage() {
           <div className="space-y-2 overflow-y-auto">
             {chats.map((c) => {
               const peer = c.participants?.find(
-                (p) => String(p._id) !== String(currentUser?._id)
+                (p) =>
+                  String(p._id) !== String(currentUser?._id)
               );
 
               return (
@@ -444,6 +500,7 @@ export default function ChatWindowPage() {
                     <p className="font-semibold text-sm truncate">
                       {peer?.name}
                     </p>
+
                     <p className="text-xs text-slate-500 truncate">
                       @{peer?.username}
                     </p>
@@ -482,9 +539,13 @@ export default function ChatWindowPage() {
                 {otherUser?.name || 'Chat'}
               </h2>
 
-              {isBlocked ? (
+              {isBlockedByOther ? (
                 <p className="text-xs text-red-500 font-medium">
-                  User blocked
+                  This user has blocked you
+                </p>
+              ) : isBlocked ? (
+                <p className="text-xs text-red-500 font-medium">
+                  You have blocked this user
                 </p>
               ) : typingInfo ? (
                 <p className="text-xs text-blue-600 font-semibold animate-pulse">
@@ -503,7 +564,9 @@ export default function ChatWindowPage() {
             <div className="relative">
               <button
                 type="button"
-                onClick={() => setShowChatMenu((prev) => !prev)}
+                onClick={() =>
+                  setShowChatMenu((prev) => !prev)
+                }
                 title="Chat options"
                 className="p-2 rounded-full text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
               >
@@ -521,20 +584,7 @@ export default function ChatWindowPage() {
 
                   <div className="absolute right-0 top-12 z-40 w-48 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl p-1.5">
 
-                    {!isBlocked ? (
-                      <button
-                        type="button"
-                        disabled={!otherUser?._id || checkingBlock}
-                        onClick={() => {
-                          setShowChatMenu(false);
-                          setShowBlockConfirm(true);
-                        }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2.5 text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg disabled:opacity-50"
-                      >
-                        <Ban className="w-4 h-4" />
-                        Block User
-                      </button>
-                    ) : (
+                    {isBlocked ? (
                       <button
                         type="button"
                         disabled={blocking}
@@ -543,6 +593,23 @@ export default function ChatWindowPage() {
                       >
                         <ShieldCheck className="w-4 h-4" />
                         Unblock User
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={
+                          !otherUser?._id ||
+                          checkingBlock ||
+                          blocking
+                        }
+                        onClick={() => {
+                          setShowChatMenu(false);
+                          setShowBlockConfirm(true);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2.5 text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg disabled:opacity-50"
+                      >
+                        <Ban className="w-4 h-4" />
+                        Block User
                       </button>
                     )}
 
@@ -661,6 +728,7 @@ export default function ChatWindowPage() {
                       }`}
                     >
                       <span>{msg.time}</span>
+
                       {isMine && (
                         <CheckCheck className="w-3.5 h-3.5" />
                       )}
@@ -674,30 +742,38 @@ export default function ChatWindowPage() {
           </div>
 
           {/* Live Typing Banner */}
-          {typingInfo && !isBlocked && (
+          {typingInfo && !cannotSendMessage && (
             <div className="px-5 py-1 text-xs text-blue-600 font-semibold bg-[#eef3fb] dark:bg-slate-950">
               {typingInfo} is typing...
             </div>
           )}
 
           {/* Blocked Notice */}
-          {isBlocked && (
+          {cannotSendMessage && (
             <div className="mx-4 mb-3 p-3 rounded-xl bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-900/40 text-center">
+
               <div className="flex items-center justify-center gap-2 text-red-600 dark:text-red-400">
                 <Ban className="w-4 h-4" />
+
                 <p className="text-sm font-semibold">
-                  You have blocked this user
+                  {isBlockedByOther
+                    ? 'This user has blocked you'
+                    : 'You have blocked this user'}
                 </p>
               </div>
+
               <p className="text-xs text-red-500 mt-1">
-                Unblock this user from the three-dot menu to send messages.
+                {isBlockedByOther
+                  ? 'You cannot send messages because this user has blocked you.'
+                  : 'Unblock this user from the three-dot menu to send messages.'}
               </p>
             </div>
           )}
 
           {/* Selected Attachment Preview */}
-          {selectedFile && !isBlocked && (
+          {selectedFile && !cannotSendMessage && (
             <div className="bg-white dark:bg-slate-900 px-4 py-2.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+
               <div className="flex items-center gap-3 min-w-0">
 
                 {selectedFile.type.startsWith('image/') && previewUrl && (
@@ -726,6 +802,7 @@ export default function ChatWindowPage() {
                   <p className="text-xs font-semibold truncate">
                     {selectedFile.name}
                   </p>
+
                   <p className="text-[11px] text-slate-400">
                     {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB • Ready to send
                   </p>
@@ -743,7 +820,7 @@ export default function ChatWindowPage() {
           )}
 
           {/* Attachment Menu */}
-          {showAttachMenu && !isBlocked && (
+          {showAttachMenu && !cannotSendMessage && (
             <div className="absolute bottom-20 left-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl p-2 w-48 space-y-1 z-30">
 
               <button
@@ -807,7 +884,7 @@ export default function ChatWindowPage() {
           >
             <button
               type="button"
-              disabled={isBlocked}
+              disabled={cannotSendMessage}
               onClick={() => setShowAttachMenu((prev) => !prev)}
               title="Attach Photo, Video or File"
               className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-800 rounded-full transition disabled:opacity-40 disabled:cursor-not-allowed"
@@ -818,19 +895,21 @@ export default function ChatWindowPage() {
             <input
               type="text"
               placeholder={
-                isBlocked
-                  ? 'Unblock this user to send messages'
+                cannotSendMessage
+                  ? isBlockedByOther
+                    ? 'This user has blocked you'
+                    : 'Unblock this user to send messages'
                   : 'Type a message or paste a link...'
               }
               value={inputText}
               onChange={handleInputChange}
-              disabled={isBlocked}
+              disabled={cannotSendMessage}
               className="flex-1 bg-slate-100 dark:bg-slate-800 px-4 py-2.5 rounded-full text-sm focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
             />
 
             <button
               type="submit"
-              disabled={uploading || isBlocked}
+              disabled={uploading || cannotSendMessage}
               className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white p-2.5 rounded-full shadow-md transition"
             >
               {uploading ? (
@@ -846,6 +925,7 @@ export default function ChatWindowPage() {
       {/* Block Confirmation Dialog */}
       {showBlockConfirm && (
         <div className="fixed inset-0 z-[100] bg-black/50 flex items-center justify-center p-4">
+
           <div className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-2xl shadow-2xl p-6">
 
             <div className="w-12 h-12 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center mb-4">
@@ -861,6 +941,7 @@ export default function ChatWindowPage() {
             </p>
 
             <div className="flex gap-3 mt-6">
+
               <button
                 type="button"
                 disabled={blocking}
@@ -885,6 +966,7 @@ export default function ChatWindowPage() {
                   'Block User'
                 )}
               </button>
+
             </div>
           </div>
         </div>

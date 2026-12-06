@@ -163,9 +163,10 @@ const getAuthenticatedUserId = (req) => {
 };
 
 // GET /api/users/:id/block-status
+
 export const getBlockStatus = async (req, res) => {
   try {
-    const currentUserId = getAuthenticatedUserId(req);
+    const currentUserId = req.user?.id || req.user?._id;
     const targetUserId = req.params.id;
 
     if (!currentUserId) {
@@ -180,20 +181,37 @@ export const getBlockStatus = async (req, res) => {
       });
     }
 
-    const user = await User.findById(currentUserId);
+    const [currentUser, targetUser] = await Promise.all([
+      User.findById(currentUserId).select("blockedUsers"),
+      User.findById(targetUserId).select("blockedUsers"),
+    ]);
 
-    if (!user) {
+    if (!currentUser) {
       return res.status(404).json({
         message: "Logged-in user not found.",
       });
     }
 
-    const isBlocked = user.blockedUsers.some(
-      (item) => item.user?.toString() === targetUserId
+    if (!targetUser) {
+      return res.status(404).json({
+        message: "Target user not found.",
+      });
+    }
+
+    // Current user ne target user ko block kiya hai?
+    const isBlocked = currentUser.blockedUsers.some(
+      (item) => item.user?.toString() === targetUserId.toString()
+    );
+
+    // Target user ne current user ko block kiya hai?
+    const isBlockedByOther = targetUser.blockedUsers.some(
+      (item) => item.user?.toString() === currentUserId.toString()
     );
 
     return res.status(200).json({
       isBlocked,
+      isBlockedByOther,
+      canSendMessage: !isBlocked && !isBlockedByOther,
     });
   } catch (error) {
     console.error("Get Block Status Error:", error);
@@ -203,6 +221,7 @@ export const getBlockStatus = async (req, res) => {
     });
   }
 };
+
 
 // POST /api/users/:id/block
 export const blockUser = async (req, res) => {
