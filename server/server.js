@@ -54,17 +54,38 @@ app.use("/api/auth", authRoutes);
 // app.use("/api/chats", chatRoutes);
 // app.use("/api/users", userRoutes);
 
+
 const io = new Server(server, {
-  cors: corsOptions,
+  cors: {
+    origin: allowedOrigins,
+    methods: ["GET", "POST"],
+    credentials: true,
+  },
+  transports: ["polling", "websocket"],
+  allowUpgrades: true,
   pingTimeout: 60000,
   pingInterval: 25000,
 });
 
 io.engine.on("connection_error", (err) => {
-  console.log("Socket connection error:", err.code, err.message);
+  console.log("SOCKET CONNECTION ERROR:", {
+    code: err.code,
+    message: err.message,
+    context: err.context,
+    url: err.req?.url,
+  });
+});
+
+io.on("connection", (socket) => {
+  console.log("SOCKET CONNECTED:", socket.id);
+
+  socket.on("disconnect", (reason) => {
+    console.log("SOCKET DISCONNECTED:", socket.id, reason);
+  });
 });
 
 initSocket(io);
+
 
 const PORT = process.env.PORT || 5000;
 
