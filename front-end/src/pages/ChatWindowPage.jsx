@@ -20,8 +20,103 @@ import {
 } from 'lucide-react';
 
 import ChatLayout from '../components/ChatLayout';
-import { apiRequest, uploadFile } from '../api';
+import { API_URL, apiRequest, uploadFile } from '../api';
 import { socket } from '../socket';
+
+// Backend origin
+const BACKEND_ORIGIN = API_URL.replace(/\/api\/?$/, '').replace(/\/+$/, '');
+
+// Normalize image/file URL
+function normalizeFileUrl(url) {
+  if (!url || typeof url !== 'string') return '';
+
+  const cleanUrl = url.trim();
+
+  if (
+    cleanUrl.startsWith('http://') ||
+    cleanUrl.startsWith('https://') ||
+    cleanUrl.startsWith('blob:')
+  ) {
+    return cleanUrl;
+  }
+
+  if (cleanUrl.startsWith('//')) {
+    return `${window.location.protocol}${cleanUrl}`;
+  }
+
+  if (cleanUrl.startsWith('/')) {
+    return `${BACKEND_ORIGIN}${cleanUrl}`;
+  }
+
+  if (cleanUrl.startsWith('uploads/')) {
+    return `${BACKEND_ORIGIN}/${cleanUrl}`;
+  }
+
+  return `${BACKEND_ORIGIN}/${cleanUrl}`;
+}
+
+// Identify attachment type
+function getFileType(type, fileName = '', fileUrl = '') {
+  const value = String(type || '').toLowerCase();
+
+  if (value === 'image' || value.startsWith('image/')) {
+    return 'image';
+  }
+
+  if (value === 'video' || value.startsWith('video/')) {
+    return 'video';
+  }
+
+  if (value === 'file' || value === 'document') {
+    return 'file';
+  }
+
+  const extension = `${fileName} ${fileUrl}`.toLowerCase();
+
+  if (/\.(jpg|jpeg|png|gif|webp|bmp|svg)(\?|$|\s)/i.test(extension)) {
+    return 'image';
+  }
+
+  if (/\.(mp4|webm|mov|m4v|ogg)(\?|$|\s)/i.test(extension)) {
+    return 'video';
+  }
+
+  return fileUrl ? 'file' : '';
+}
+
+// Normalize uploaded response
+function normalizeUploadedFile(data, selectedFile) {
+  const fileUrl = normalizeFileUrl(
+    data?.fileUrl ||
+    data?.url ||
+    data?.path ||
+    data?.file?.url ||
+    ''
+  );
+
+  const fileType = getFileType(
+    data?.fileType ||
+    data?.type ||
+    selectedFile?.type,
+    data?.fileName || data?.filename || selectedFile?.name,
+    fileUrl
+  );
+
+  return {
+    fileUrl,
+    fileType,
+    fileName:
+      data?.fileName ||
+      data?.filename ||
+      selectedFile?.name ||
+      '',
+    fileSize:
+      data?.fileSize ||
+      (selectedFile
+        ? `${(selectedFile.size / 1024).toFixed(2)} KB`
+        : ''),
+  };
+}
 
 // URLs ko clickable links mein convert karta hai
 function renderTextWithLinks(text, isMine) {
@@ -93,7 +188,6 @@ export default function ChatWindowPage() {
   const videoInputRef = useRef(null);
   const docInputRef = useRef(null);
 
-  // Dono taraf se block hone par message send nahi hoga
   const cannotSendMessage = isBlocked || isBlockedByOther;
 
   // Authenticated API request for block operations
@@ -107,7 +201,7 @@ export default function ChatWindowPage() {
     }
 
     const response = await fetch(
-      `${import.meta.env.VITE_API_URL}${url}`,
+      `${API_URL.replace(/\/+$/, '')}${url}`,
       {
         method,
         headers: {
@@ -144,7 +238,21 @@ export default function ChatWindowPage() {
 
         if (!cancelled) {
           setChats(userChats);
-          setMessages(chatMsgs);
+
+          // Existing messages ke file URLs normalize karo
+          const normalizedMessages = chatMsgs.map((msg) => ({
+            ...msg,
+            fileUrl: normalizeFileUrl(
+              msg.fileUrl || msg.url || ''
+            ),
+            fileType: getFileType(
+              msg.fileType,
+              msg.fileName,
+              msg.fileUrl || msg.url
+            ),
+          }));
+
+          setMessages(normalizedMessages);
         }
       } catch (err) {
         console.error('Chat loading error:', err);
@@ -183,21 +291,34 @@ export default function ChatWindowPage() {
 
     const handleReceiveMessage = (msg) => {
       if (String(msg.chatId) === String(chatId)) {
+        const normalizedMessage = {
+          ...msg,
+          fileUrl: normalizeFileUrl(
+            msg.fileUrl || msg.url || ''
+          ),
+          fileType: getFileType(
+            msg.fileType,
+            msg.fileName,
+            msg.fileUrl || msg.url
+          ),
+        };
+
+        console.log('RECEIVED MESSAGE:', normalizedMessage);
+
         setMessages((prev) => {
           const exists = prev.some(
-            (m) => m._id === msg._id
+            (m) => m._id === normalizedMessage._id
           );
 
-          return exists ? prev : [...prev, msg];
+          return exists
+            ? prev
+            : [...prev, normalizedMessage];
         });
       }
     };
 
-    // Backend message block response
     const handleMessageBlocked = (data) => {
-      alert(
-        data?.message || 'Message cannot be sent.'
-      );
+      alert(data?.message || 'Message cannot be sent.');
     };
 
     socket.on('user_typing', handleTyping);
@@ -250,15 +371,10 @@ export default function ChatWindowPage() {
 
         if (!cancelled) {
           setIsBlocked(Boolean(result.isBlocked));
-          setIsBlockedByOther(
-            Boolean(result.isBlockedByOther)
-          );
+          setIsBlockedByOther(Boolean(result.isBlockedByOther));
         }
       } catch (error) {
-        console.error(
-          'Block status error:',
-          error.message
-        );
+        console.error('Block status error:', error.message);
       } finally {
         if (!cancelled) {
           setCheckingBlock(false);
@@ -280,6 +396,16 @@ export default function ChatWindowPage() {
     } else {
       navigate('/dashboard');
     }
+  };
+
+  // Clear selected file
+  const clearSelectedFile = () => {
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl);
+    }
+
+    setSelectedFile(null);
+    setPreviewUrl('');
   };
 
   // Block user
@@ -306,9 +432,7 @@ export default function ChatWindowPage() {
         clearTimeout(typingTimeoutRef.current);
       }
 
-      alert(
-        `${otherUser.name || 'User'} has been blocked.`
-      );
+      alert(`${otherUser.name || 'User'} has been blocked.`);
     } catch (error) {
       alert(error.message);
     } finally {
@@ -331,9 +455,7 @@ export default function ChatWindowPage() {
       setIsBlocked(false);
       setShowChatMenu(false);
 
-      alert(
-        `${otherUser.name || 'User'} has been unblocked.`
-      );
+      alert(`${otherUser.name || 'User'} has been unblocked.`);
     } catch (error) {
       alert(error.message);
     } finally {
@@ -390,16 +512,6 @@ export default function ChatWindowPage() {
     e.target.value = '';
   };
 
-  // Clear selected file
-  const clearSelectedFile = () => {
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl);
-    }
-
-    setSelectedFile(null);
-    setPreviewUrl('');
-  };
-
   // Send message
   const handleSend = async (e) => {
     e.preventDefault();
@@ -424,7 +536,23 @@ export default function ChatWindowPage() {
 
       if (selectedFile) {
         setUploading(true);
-        uploadedData = await uploadFile(selectedFile);
+
+        const uploadResponse = await uploadFile(selectedFile);
+
+        console.log('UPLOAD RESPONSE:', uploadResponse);
+
+        uploadedData = normalizeUploadedFile(
+          uploadResponse,
+          selectedFile
+        );
+
+        if (!uploadedData.fileUrl) {
+          throw new Error(
+            'Upload successful, but image URL was not returned by backend.'
+          );
+        }
+
+        console.log('NORMALIZED UPLOAD DATA:', uploadedData);
       }
 
       const payload = {
@@ -440,6 +568,8 @@ export default function ChatWindowPage() {
         }),
       };
 
+      console.log('SENDING MESSAGE:', payload);
+
       socket.emit('send_message', payload);
 
       socket.emit('stop_typing', {
@@ -450,6 +580,7 @@ export default function ChatWindowPage() {
       setInputText('');
       clearSelectedFile();
     } catch (err) {
+      console.error('Message send error:', err);
       alert(err.message);
     } finally {
       setUploading(false);
@@ -476,8 +607,7 @@ export default function ChatWindowPage() {
           <div className="space-y-2 overflow-y-auto">
             {chats.map((c) => {
               const peer = c.participants?.find(
-                (p) =>
-                  String(p._id) !== String(currentUser?._id)
+                (p) => String(p._id) !== String(currentUser?._id)
               );
 
               return (
@@ -564,9 +694,7 @@ export default function ChatWindowPage() {
             <div className="relative">
               <button
                 type="button"
-                onClick={() =>
-                  setShowChatMenu((prev) => !prev)
-                }
+                onClick={() => setShowChatMenu((prev) => !prev)}
                 title="Chat options"
                 className="p-2 rounded-full text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
               >
@@ -597,11 +725,7 @@ export default function ChatWindowPage() {
                     ) : (
                       <button
                         type="button"
-                        disabled={
-                          !otherUser?._id ||
-                          checkingBlock ||
-                          blocking
-                        }
+                        disabled={!otherUser?._id || checkingBlock || blocking}
                         onClick={() => {
                           setShowChatMenu(false);
                           setShowBlockConfirm(true);
@@ -624,7 +748,18 @@ export default function ChatWindowPage() {
 
             {messages.map((msg, idx) => {
               const isMine =
-                String(msg.senderId) === String(currentUser?._id);
+                String(msg.senderId?._id || msg.senderId) ===
+                String(currentUser?._id);
+
+              const messageFileUrl = normalizeFileUrl(
+                msg.fileUrl || msg.url || ''
+              );
+
+              const messageFileType = getFileType(
+                msg.fileType,
+                msg.fileName,
+                messageFileUrl
+              );
 
               return (
                 <div
@@ -648,33 +783,46 @@ export default function ChatWindowPage() {
                   >
 
                     {/* Image Attachment */}
-                    {msg.fileType === 'image' && msg.fileUrl && (
+                    {messageFileType === 'image' && messageFileUrl && (
                       <a
-                        href={msg.fileUrl}
+                        href={messageFileUrl}
                         target="_blank"
                         rel="noopener noreferrer"
+                        className="block"
                       >
                         <img
-                          src={msg.fileUrl}
+                          src={messageFileUrl}
                           alt={msg.fileName || 'Photo'}
+                          loading="lazy"
+                          onLoad={() => {
+                            console.log('IMAGE LOADED:', messageFileUrl);
+                          }}
+                          onError={(e) => {
+                            console.error(
+                              'IMAGE LOAD FAILED:',
+                              messageFileUrl
+                            );
+
+                            e.currentTarget.style.display = 'none';
+                          }}
                           className="rounded-xl max-h-64 w-full object-cover cursor-pointer"
                         />
                       </a>
                     )}
 
                     {/* Video Attachment */}
-                    {msg.fileType === 'video' && msg.fileUrl && (
+                    {messageFileType === 'video' && messageFileUrl && (
                       <video
-                        src={msg.fileUrl}
+                        src={messageFileUrl}
                         controls
                         className="rounded-xl max-h-64 w-full bg-black"
                       />
                     )}
 
                     {/* Document Attachment */}
-                    {msg.fileType === 'file' && msg.fileUrl && (
+                    {messageFileType === 'file' && messageFileUrl && (
                       <a
-                        href={msg.fileUrl}
+                        href={messageFileUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         download={msg.fileName}
@@ -695,9 +843,7 @@ export default function ChatWindowPage() {
                             {msg.fileSize && (
                               <p
                                 className={`text-[10px] ${
-                                  isMine
-                                    ? 'text-blue-200'
-                                    : 'text-slate-400'
+                                  isMine ? 'text-blue-200' : 'text-slate-400'
                                 }`}
                               >
                                 {msg.fileSize}
